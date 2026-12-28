@@ -24,9 +24,6 @@ type TestWindow = {
 const DIRECTORY_A = '/workspace/project-a';
 const DIRECTORY_B = '/workspace/project-b';
 
-let createdWindow = false;
-let createdLocalStorage = false;
-
 const settingsByRuntime = new Map<string, ResilienceSettingsPayload>();
 const providerModelIdsByDirectory = new Map<string, string[]>();
 
@@ -71,7 +68,6 @@ const ensureLocalStorage = (): void => {
       },
     },
   });
-  createdLocalStorage = true;
 };
 
 const ensureWindow = (): TestWindow => {
@@ -81,7 +77,6 @@ const ensureWindow = (): TestWindow => {
       writable: true,
       value: {},
     });
-    createdWindow = true;
   }
 
   const scopedWindow = window as unknown as Partial<TestWindow>;

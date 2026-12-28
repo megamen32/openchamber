@@ -369,7 +369,7 @@ interface MessageListProps {
     directory?: string;
 }
 
-export const buildDisplayMessagesWithRetryOverlay = (
+const buildDisplayMessagesWithRetryOverlay = (
     baseDisplayMessages: ChatMessageEntry[],
     retryOverlay: MessageListProps['retryOverlay'],
 ): ChatMessageEntry[] => {

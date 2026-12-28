@@ -157,7 +157,6 @@ export type ProviderResult = {
 const OPENCODE_CONFIG_DIR = path.join(os.homedir(), '.config', 'opencode');
 const OPENCODE_DATA_DIR = path.join(os.homedir(), '.local', 'share', 'opencode');
 const AUTH_FILE = path.join(OPENCODE_DATA_DIR, 'auth.json');
-const OLLAMA_CLOUD_COOKIE_PATH = path.join(os.homedir(), '.config', 'ollama-quota', 'cookie');
 const OPENCHAMBER_PLUGINS_DIR = path.join(os.homedir(), '.config', 'openchamber', 'plugins', 'quota');
 
 
@@ -503,7 +502,7 @@ export const listConfiguredQuotaProviders = () => {
     }
     for (const file of pluginFiles) {
       const fullPath = path.join(OPENCHAMBER_PLUGINS_DIR, file);
-      const text = readTextFile(fullPath);
+      const text = fs.readFileSync(fullPath, 'utf8');
       if (!text) continue;
       const providerId = extractPluginId(text);
       if (!providerId) continue;
@@ -2281,7 +2280,7 @@ const loadPluginProvider = async (providerId: string) => {
     return null;
   }
   for (const file of files) {
-    const text = readTextFile(path.join(OPENCHAMBER_PLUGINS_DIR, file));
+    const text = fs.readFileSync(path.join(OPENCHAMBER_PLUGINS_DIR, file), 'utf8');
     if (!text) continue;
     if (extractPluginId(text) !== providerId) continue;
     try {

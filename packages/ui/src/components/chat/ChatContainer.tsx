@@ -29,7 +29,8 @@ import { OverlayScrollbar } from '@/components/ui/OverlayScrollbar';
 import { Icon } from "@/components/icon/Icon";
 import { cn, formatDirectoryName } from '@/lib/utils';
 import { useProjectsStore } from '@/stores/useProjectsStore';
-import { SubagentWorkspaceStrip, getDirectChildSessions, pickAutoOpenSubagentSession, reconcileKnownChildSessionIds } from '@/components/session/SubagentWorkspaceStrip';
+import { SubagentWorkspaceStrip } from '@/components/session/SubagentWorkspaceStrip';
+import { getDirectChildSessions, pickAutoOpenSubagentSession, reconcileKnownChildSessionIds } from '@/components/session/subagentWorkspaceLogic';
 import { useSubagentWorkspaceSettingsStore } from '@/stores/useSubagentWorkspaceSettingsStore';
 
 // New sync system imports

@@ -40,6 +40,7 @@ import { UpdateDialog } from '@/components/ui/UpdateDialog';
 import { SessionGroupSection } from './sidebar/SessionGroupSection';
 import { SidebarHeader } from './sidebar/SidebarHeader';
 import { SidebarActivitySections } from './sidebar/SidebarActivitySections';
+import { buildUnassignedSessionNodes } from './sidebar/unassignedSessionUtils';
 import { SidebarFooter } from './sidebar/SidebarFooter';
 import { SidebarProjectsList } from './sidebar/SidebarProjectsList';
 import { SessionNodeItem } from './sidebar/SessionNodeItem';
@@ -451,13 +452,15 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
     downloadUpdate: s.downloadUpdate,
     restartToUpdate: s.restartToUpdate,
   })));
+  const showRecentSection = useSessionDisplayStore((state) => state.showRecentSection);
+  const showArchivedSessions = useSessionDisplayStore((state) => state.showArchivedSessions);
 
   const knownSessionDirectories = React.useMemo(
     () => buildKnownSessionDirectories(projects, availableWorktreesByProject, { includeWorktrees: !isVSCode }),
     [availableWorktreesByProject, isVSCode, projects],
   );
 
-  const sessions = React.useMemo(() => {
+  const allActiveSessions = React.useMemo(() => {
     const merged = [...globalActiveSessions];
     const seenIds = new Set(merged.map((session) => session.id));
 
@@ -468,11 +471,18 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
       merged.push(session);
     });
 
-    return merged.filter((session) => isKnownActiveSessionDirectory(session, knownSessionDirectories, {
-      allowUnknownDirectory: !isVSCode,
-      allowEmptyDirectorySet: !isVSCode,
-    }));
-  }, [globalActiveSessions, isVSCode, knownSessionDirectories, liveFallbackSessions]);
+    return merged;
+  }, [globalActiveSessions, liveFallbackSessions]);
+
+  const sessions = React.useMemo(() => allActiveSessions.filter((session) => isKnownActiveSessionDirectory(session, knownSessionDirectories, {
+    allowUnknownDirectory: !isVSCode,
+    allowEmptyDirectorySet: !isVSCode,
+  })), [allActiveSessions, isVSCode, knownSessionDirectories]);
+
+  const unassignedSessionNodes = React.useMemo(() => buildUnassignedSessionNodes([
+    ...allActiveSessions,
+    ...(showArchivedSessions ? archivedSessions : []),
+  ], knownSessionDirectories), [allActiveSessions, archivedSessions, knownSessionDirectories, showArchivedSessions]);
 
   const persistenceSessions = React.useMemo(
     () => [...globalActiveSessions, ...archivedSessions],
@@ -1060,8 +1070,6 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
     lastRepoStatusRef.current = Boolean(projectRepoStatus.get(activeProjectId));
   }
 
-  const showRecentSection = useSessionDisplayStore((state) => state.showRecentSection);
-  const showArchivedSessions = useSessionDisplayStore((state) => state.showArchivedSessions);
   const projectSortOrder = useSessionDisplayStore((state) => state.projectSortOrder);
   const manualProjectOrder = useProjectsStore((state) => state.manualProjectOrder);
   const projectExpandedParentsRef = React.useRef<Set<string>>(new Set());
@@ -1297,13 +1305,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   // Prefetch is wired below, after recentSessions is computed.
 
   const activitySections = React.useMemo(() => {
-    // VS Code renders the full grouped project view (one group per open
-    // workspace, folders + pinned native); the flat "recent" activity list is
-    // web/desktop-only.
-    if (isVSCode || !showRecentSection) {
-      return [];
-    }
-
+    // Recent activity is web/desktop-only; unassigned sessions remain reachable in every shell.
     const toItem = (session: Session) => {
       const existing = sessionSidebarMetaById.get(session.id);
       const sessionDirectory = normalizePath((session as Session & { directory?: string | null }).directory ?? null);
@@ -1333,10 +1335,28 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
       .map(toItem)
       .filter((item): item is NonNullable<ReturnType<typeof toItem>> => item !== null);
 
+    const unassignedItems = unassignedSessionNodes
+      .map((node) => {
+        const directory = normalizePath(resolveGlobalSessionDirectory(node.session));
+        const filteredNodes = hasSessionSearchQuery
+          ? filterSessionNodesForSearch([node], normalizedSessionSearchQuery)
+          : [node];
+        const filteredNode = filteredNodes[0];
+        if (!filteredNode) return null;
+        return {
+          node: filteredNode,
+          projectId: null,
+          groupDirectory: directory,
+          secondaryMeta: { projectLabel: t('sessions.sidebar.activity.unassignedTitle'), branchLabel: null },
+        };
+      })
+      .filter((item): item is NonNullable<typeof item> => item !== null);
+
     return [
-      { key: 'active-now' as const, title: t('sessions.sidebar.activity.recentTitle'), items },
+      ...(items.length > 0 ? [{ key: 'active-now' as const, title: t('sessions.sidebar.activity.recentTitle'), items }] : []),
+      ...(unassignedItems.length > 0 ? [{ key: 'unassigned' as const, title: t('sessions.sidebar.activity.unassignedTitle'), items: unassignedItems }] : []),
     ];
-  }, [filterSessionNodesForSearch, hasSessionSearchQuery, isVSCode, normalizedSessionSearchQuery, recentSessions, sessionSidebarMetaById, showRecentSection, t]);
+  }, [filterSessionNodesForSearch, hasSessionSearchQuery, isVSCode, normalizedSessionSearchQuery, recentSessions, sessionSidebarMetaById, t, unassignedSessionNodes]);
 
   const hasActivitySectionItems = React.useMemo(
     () => activitySections.some((section) => section.items.length > 0),
@@ -1661,7 +1681,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   );
 
   const topContent = React.useMemo(
-    () => (!isVSCode && showRecentSection && !hasSessionSearchQuery) ? (
+    () => ((!isVSCode && showRecentSection) || activitySections.some((section) => section.key === 'unassigned')) && !hasSessionSearchQuery ? (
       <SidebarActivitySections
         sections={activitySections}
         renderSessionNode={renderSessionNode}
