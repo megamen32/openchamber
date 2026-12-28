@@ -272,6 +272,10 @@ class OpencodeService {
     return this.baseUrl;
   }
 
+  createMessageId(): string {
+    return ascendingId("msg");
+  }
+
   reconnectToRuntimeBaseUrl(): void {
     const runtimeBase = resolveRuntimeBaseUrl();
     const nextBaseUrl = ensureAbsoluteBaseUrl(runtimeBase || DEFAULT_BASE_URL);
@@ -568,10 +572,11 @@ class OpencodeService {
     return unwrapSdkData(response, 'session.update');
   }
 
-  async getSessionMessages(id: string, limit?: number): Promise<{ info: Message; parts: Part[] }[]> {
+  async getSessionMessages(id: string, limit?: number, directory?: string | null): Promise<{ info: Message; parts: Part[] }[]> {
+    const requestDirectory = this.normalizeCandidatePath(directory ?? null) ?? this.currentDirectory;
     const response = await this.client.session.messages({
       sessionID: id,
-      ...(this.currentDirectory ? { directory: this.currentDirectory } : {}),
+      ...(requestDirectory ? { directory: requestDirectory } : {}),
       ...(typeof limit === 'number' ? { limit } : {}),
     });
     return unwrapSdkData(response, 'session.messages');
@@ -949,15 +954,108 @@ class OpencodeService {
     return tempMessageId;
   }
 
-  async abortSession(id: string): Promise<boolean> {
+  async abortSession(id: string, directory?: string | null): Promise<boolean> {
+    const requestDirectory = this.normalizeCandidatePath(directory) ?? this.currentDirectory;
     const response = await this.client.session.abort(
       {
         sessionID: id,
-        ...(this.currentDirectory ? { directory: this.currentDirectory } : {})
+        ...(requestDirectory ? { directory: requestDirectory } : {})
       },
       { throwOnError: true }
     );
     return Boolean(response.data);
+  }
+
+  async waitForSessionIdle(sessionId: string, directory?: string | null): Promise<void> {
+    const requestDirectory = this.normalizeCandidatePath(directory) ?? this.currentDirectory;
+    const client = requestDirectory ? this.getScopedApiClient(requestDirectory) : this.client;
+    const response = await client.v2.session.wait({ sessionID: sessionId });
+    unwrapSdkOptional(response, 'v2.session.wait');
+  }
+
+  async resumeSession(sessionId: string, directory?: string | null): Promise<void> {
+    const requestDirectory = this.normalizeCandidatePath(directory) ?? this.currentDirectory;
+    const query = requestDirectory ? `?directory=${encodeURIComponent(requestDirectory)}` : '';
+    const response = await runtimeFetch(`/api/session/${encodeURIComponent(sessionId)}/resume${query}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json' },
+    });
+    if (!response.ok) {
+      throw new Error(`v2.session.resume failed (${response.status})`);
+    }
+  }
+
+  async listExperimentalToolIds(directory?: string | null): Promise<string[]> {
+    const requestDirectory = this.normalizeCandidatePath(directory) ?? this.currentDirectory;
+    const query = requestDirectory ? `?directory=${encodeURIComponent(requestDirectory)}` : '';
+    const response = await runtimeFetch(`/api/experimental/tool/callable-ids${query}`);
+    if (!response.ok) {
+      throw new Error(`experimental.tool.callable-ids failed (${response.status})`);
+    }
+    const payload: unknown = await response.json();
+    if (!Array.isArray(payload) || payload.some((value) => typeof value !== 'string')) {
+      throw new Error('experimental.tool.callable-ids returned an invalid response');
+    }
+    return payload;
+  }
+
+  async callExperimentalTool(input: {
+    sessionId: string;
+    tool: string;
+    arguments: Record<string, unknown>;
+    directory?: string | null;
+  }): Promise<unknown> {
+    const requestDirectory = this.normalizeCandidatePath(input.directory) ?? this.currentDirectory;
+    const query = requestDirectory ? `?directory=${encodeURIComponent(requestDirectory)}` : '';
+    const response = await runtimeFetch(`/api/experimental/tool/call${query}`, {
+      method: 'POST',
+      headers: { Accept: 'application/json', 'Content-Type': 'application/json' },
+      body: JSON.stringify({ sessionID: input.sessionId, tool: input.tool, arguments: input.arguments }),
+    });
+    if (!response.ok) {
+      throw new Error(`experimental.tool.call failed (${response.status})`);
+    }
+    return response.json();
+  }
+
+  async switchSessionModel(
+    sessionId: string,
+    selection: { providerID: string; modelID: string; variant?: string },
+    directory?: string | null,
+  ): Promise<void> {
+    const requestDirectory = this.normalizeCandidatePath(directory) ?? this.currentDirectory;
+    const client = requestDirectory ? this.getScopedApiClient(requestDirectory) : this.client;
+    const response = await client.v2.session.switchModel({
+      sessionID: sessionId,
+      model: {
+        providerID: selection.providerID,
+        id: selection.modelID,
+        ...(selection.variant ? { variant: selection.variant } : {}),
+      },
+    });
+    unwrapSdkOptional(response, 'v2.session.switchModel');
+  }
+
+  async promptSession(params: {
+    sessionId: string;
+    prompt: {
+      text: string;
+      files?: Array<{ uri: string; name?: string }>;
+      agents?: Array<{ name: string }>;
+    };
+    id?: string;
+    resume?: boolean;
+    directory?: string | null;
+  }): Promise<void> {
+    const requestDirectory = this.normalizeCandidatePath(params.directory) ?? this.currentDirectory;
+    const client = requestDirectory ? this.getScopedApiClient(requestDirectory) : this.client;
+    const response = await client.v2.session.prompt({
+      sessionID: params.sessionId,
+      ...(params.id ? { id: params.id } : {}),
+      ...(params.resume !== undefined ? { resume: params.resume } : {}),
+      prompt: params.prompt,
+    });
+    unwrapSdkOptional(response, 'v2.session.prompt');
   }
 
   async shellSession(params: {
@@ -1407,6 +1505,28 @@ class OpencodeService {
     const data = unwrapSdkData(response, 'global.config.update');
     this.clearConfigCache();
     return data;
+  }
+
+  async updateResilienceConfig(settings: {
+    responseTimeoutMs: number;
+    toolTimeoutMs: number;
+    retries: number;
+    retryDelayMs: number;
+    autoResume: boolean;
+    fallbackEnabled: boolean;
+    fallbackModelIds: string[];
+  }): Promise<void> {
+    await this.updateConfigPartial((config) => ({
+      ...config,
+      resilience: {
+        responseTimeoutMs: settings.responseTimeoutMs,
+        toolTimeoutMs: settings.toolTimeoutMs,
+        retries: settings.retries,
+        retryDelayMs: settings.retryDelayMs,
+        autoResume: settings.autoResume,
+        fallbackModels: settings.fallbackEnabled ? settings.fallbackModelIds : [],
+      },
+    } as Config));
   }
 
   /**

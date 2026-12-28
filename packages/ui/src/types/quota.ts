@@ -16,6 +16,8 @@ export type QuotaProviderId =
   | 'ollama-cloud'
   | 'wafer'
   | 'opencode-go'
+  | 'crof'
+  | 'neuralwatt'
   | (string & {});
 
 export interface UsageWindow {
