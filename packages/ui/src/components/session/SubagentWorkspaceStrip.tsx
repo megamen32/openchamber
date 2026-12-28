@@ -7,13 +7,6 @@ import { cn, formatDirectoryName } from '@/lib/utils';
 import { Icon } from '@/components/icon/Icon';
 import { getDirectChildSessions, getWorkspaceStripScrollDelta } from './subagentWorkspaceLogic';
 
-export {
-  getDirectChildSessions,
-  getWorkspaceStripScrollDelta,
-  pickAutoOpenSubagentSession,
-  reconcileKnownChildSessionIds,
-} from './subagentWorkspaceLogic';
-
 const getSessionDirectoryLabel = (session: Session, fallbackDirectory: string | null): string | null => {
   const directory = (session as Session & { directory?: string | null }).directory ?? fallbackDirectory ?? null;
   if (!directory) {
