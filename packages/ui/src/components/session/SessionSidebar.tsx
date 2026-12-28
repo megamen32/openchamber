@@ -461,11 +461,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
   );
 
   const allActiveSessions = React.useMemo(() => {
-    const liveById = new Map(liveSessions.map((session) => [session.id, session]));
-    const merged = globalActiveSessions.map((session) => {
-      const liveSession = liveById.get(session.id);
-      return liveSession ? mergeLiveSessionWithGlobalSession(liveSession, session) : session;
-    });
+    const merged = [...globalActiveSessions];
     const seenIds = new Set(merged.map((session) => session.id));
 
     liveFallbackSessions.forEach((session) => {
@@ -476,7 +472,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
     });
 
     return merged;
-  }, [globalActiveSessions, liveFallbackSessions, liveSessions]);
+  }, [globalActiveSessions, liveFallbackSessions]);
 
   const sessions = React.useMemo(() => allActiveSessions.filter((session) => isKnownActiveSessionDirectory(session, knownSessionDirectories, {
     allowUnknownDirectory: !isVSCode,
@@ -1310,8 +1306,6 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
 
   const activitySections = React.useMemo(() => {
     // Recent activity is web/desktop-only; unassigned sessions remain reachable in every shell.
-    const recentSessions = isVSCode || !showRecentSection ? [] : activeNowSessions;
-
     const toItem = (session: Session) => {
       const existing = sessionSidebarMetaById.get(session.id);
       const sessionDirectory = normalizePath((session as Session & { directory?: string | null }).directory ?? null);
@@ -1362,7 +1356,7 @@ const SessionSidebarComponent: React.FC<SessionSidebarProps> = ({
       ...(items.length > 0 ? [{ key: 'active-now' as const, title: t('sessions.sidebar.activity.recentTitle'), items }] : []),
       ...(unassignedItems.length > 0 ? [{ key: 'unassigned' as const, title: t('sessions.sidebar.activity.unassignedTitle'), items: unassignedItems }] : []),
     ];
-  }, [activeNowSessions, filterSessionNodesForSearch, hasSessionSearchQuery, isVSCode, normalizedSessionSearchQuery, sessionSidebarMetaById, showRecentSection, t, unassignedSessionNodes]);
+  }, [filterSessionNodesForSearch, hasSessionSearchQuery, isVSCode, normalizedSessionSearchQuery, recentSessions, sessionSidebarMetaById, t, unassignedSessionNodes]);
 
   const hasActivitySectionItems = React.useMemo(
     () => activitySections.some((section) => section.items.length > 0),
